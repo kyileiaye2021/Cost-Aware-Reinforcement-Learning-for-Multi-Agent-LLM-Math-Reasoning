@@ -1,95 +1,56 @@
-# Cost-Aware-Reinforcement-Learning-for-Multi-Agent-LLM-Math-Reasoning
-Learning When To Collaborate: Cost-Aware Reinforcement Learning for Multi-Agent LLM Math Reasoning
+# Learning When to Collaborate: Cost-Aware Reinforcement Learning for Multi-Agent LLM Math Reasoning
+CS 175 Final Project - Kyi Lei Aye and Anika Parkhi
 
-## Preprocessing and evaluation
+- project.ipynb   Demo notebook. Trains the REINFORCE controller on the saved train_table, sweeps λ on validation, and reports test accuracy, cost and action mix against always-Answer, always-Collaborate and always-Verify.
+- project.html    HTML export of project.ipynb with all outputs shown.
 
-Reusable helpers for Anika's preprocessing and evaluation work are in
-[`math_project/`](./math_project). They preserve the project notebook's
-Hugging Face split behavior: the official GSM8K test split remains untouched,
-and 10% of the official training split is reserved for validation using
-`seed=42`. Keep the generated `questions.jsonl` and use the same file for both
-teammates so question IDs and split membership stay aligned.
+- data/
+  train_table.parquet   One row per GSM8K question (8,792 rows) with the split, Agent A's 9 features, whether each action was correct, and the tokens each action used. project.ipynb reads only this file.
 
-```python
-from math_project import (
-    build_feature_records,
-    evaluate_policies,
-    load_jsonl,
-    plot_accuracy_cost,
-    prepare_gsm8k,
-    write_jsonl,
-)
+- src/
+  parsing.py                 Pulls the final numeric answer and B's CORRECT/INCORRECT verdict out of model outputs.
+  - math_project/__init__.py   Makes the helper functions in math_project importable.
+  - math_project/data.py       Downloads GSM8K, makes the train/validation/test split (seed 42) and reads/writes JSONL files.
+  - math_project/generation.py Runs Agent A (Qwen2.5-1.5B) on every question with the shared solve prompt.
+  math_project/features.py   Computes the controller features from Agent A's solution (lengths, calculation steps, confidence, answer validity, arithmetic consistency).
+  - math_project/evaluation.py Scores policies on the test split and plots accuracy against cost.
+  tests/test_math_project.py Unit tests for the helpers, which run without a model.
+  - notebooks/a_solve_2.ipynb      Agent A solves every question (Answer action).
+  - notebooks/b_solve.ipynb        Agent B (Qwen2.5-3B) solves every question on its own.
+  - notebooks/b_check.ipynb        Agent B checks Agent A's solution and gives feedback and a verdict.
+  - notebooks/a_reconcile.ipynb    Agent A compares its solution with B's and gives a final answer (Collaborate action).
+  - notebooks/a_revise.ipynb       Agent A revises its answer when B flagged it as wrong (Verify action).
+  - notebooks/merge_features.ipynb Joins all outputs and features into train_table.parquet.
 
-# Requires `pip install datasets`; do not overwrite a shared split accidentally.
-prepare_gsm8k("data/questions.jsonl")
 
-# Requires vLLM in the GPU/model-generation environment.
-from math_project.generation import generate_agent_a
-generate_agent_a("data/questions.jsonl", "data/a_solve.jsonl")
 
-a_rows = load_jsonl("data/a_solve.jsonl")
-feature_rows = build_feature_records(a_rows)
-write_jsonl(feature_rows, "data/features.jsonl")
-```
+# Learning When to Collaborate: Cost-Aware Reinforcement Learning for Multi-Agent LLM Math Reasoning
+CS 175 Final Project - Kyi Lei Aye and Anika Parkhi
 
-Agent A uses the same solve prompt as the existing notebook, a deterministic
-sampling temperature, and resumable JSONL output. Each generated record retains
-the raw solution, parsed answer, token log probability, prompt, and model name.
-The six ordered controller features are question word count, solution word
-count, calculation-step estimate, `exp(mean_logprob)` confidence, numeric-answer
-validity, and arithmetic consistency. Arithmetic consistency is a heuristic:
-it checks supported arithmetic equalities in the solution and is `0` if none
-can be checked. Missing confidence is represented as `0.0`.
+## Files
 
-### Test-set evaluation interface
+- **README.md**: This file.
+- **project.ipynb**: Trains the REINFORCE controller on train_table.parquet, sweeps λ on validation, and compares test accuracy, cost and action mix against always-Answer, always-Collaborate and always-Verify.
+- **project.html**: HTML export of project.ipynb with all outputs shown.
 
-The evaluator expects one answer and call count per question and action:
+### data/
+- **train_table.parquet**: One row per GSM8K question (8,792 rows) with the split, Agent A's 9 features, correctness of each action, and tokens used by each action. The only file project.ipynb reads.
 
-```python
-from math_project import evaluate_policies, load_jsonl, plot_accuracy_cost
+### src/
+- **parsing.py**: Extracts the final numeric answer and Agent B's CORRECT/INCORRECT verdict from model outputs.
+- **math_project/\_\_init\_\_.py**: Makes the math_project helpers importable.
+- **math_project/data.py**: Downloads GSM8K, creates the train/validation/test split (seed 42), and reads/writes JSONL files.
+- **math_project/generation.py**: Runs Agent A (Qwen2.5-1.5B) on each question with the shared solve prompt.
+- **math_project/features.py**: Computes the controller features from Agent A's solution.
+- **math_project/evaluation.py**: Scores policies on the test split and plots accuracy against cost.
+- **tests/test_math_project.py**: Unit tests for the helpers (no model needed).
+- **notebooks/data_prep.ipynb**: Builds questions.jsonl with the train/validation/test split.
+- **notebooks/a_solve_2.ipynb**: Agent A solves each question (Answer action).
+- **notebooks/b_solve.ipynb**: Agent B (Qwen2.5-3B) solves each question on its own (reference only).
+- **notebooks/b_check.ipynb**: Agent B checks Agent A's solution and gives feedback and a verdict.
+- **notebooks/a_reconcile.ipynb**: Agent A compares its solution with Agent B's and gives a final answer (Collaborate action).
+- **notebooks/a_revise.ipynb**: Agent A revises its answer when Agent B flags it as wrong (Verify action).
+- **notebooks/merge_features.ipynb**: Joins all outputs and features into train_table.parquet.
 
-questions = load_jsonl("data/questions.jsonl")
-action_rows = {
-    "Answer": load_jsonl("data/a_solve.jsonl"),
-    "Collaborate": load_jsonl("data/collaborate.jsonl"),
-    "Verify": load_jsonl("data/verify.jsonl"),
-}
-outcomes = {
-    action: {
-        row["qid"]: {
-            "parsed_answer": row["parsed_answer"],
-            "additional_calls": 0 if action == "Answer" else row["additional_calls"],
-        }
-        for row in rows
-    }
-    for action, rows in action_rows.items()
-}
-
-# Each policy maps every test qid to the action selected by that trained model.
-policies = {
-    "always_answer": always_answer_actions,
-    "lambda_0.01": controller_actions_at_0_01,
-    "lambda_0.05": controller_actions_at_0_05,
-}
-summaries, per_question = evaluate_policies(
-    questions,
-    outcomes,
-    policies,
-    policy_lambdas={"lambda_0.01": 0.01, "lambda_0.05": 0.05},
-)
-plot_accuracy_cost(summaries, "results/accuracy_cost.png")
-```
-
-`additional_calls` excludes Agent A's shared initial call: Answer is `0`,
-Collaborate is normally `2`, and Verify is `1` when no revision is requested or
-`2` when Agent A revises. The reported average total cost adds the shared call,
-so Answer costs 1 total call. Evaluation filters to `split == "test"` and
-reports accuracy, average additional calls, and average total calls. Tune
-controller settings and lambda values on validation data before running this
-test-set evaluation. Plotting additionally requires `pip install matplotlib`.
-
-Run the local, model-free tests with:
-
-```sh
-python -m unittest discover -s tests -v
-```
+## Pipeline order
+data_prep → a_solve_2, b_solve → b_check, a_reconcile → a_revise → merge_features → project.ipynb
