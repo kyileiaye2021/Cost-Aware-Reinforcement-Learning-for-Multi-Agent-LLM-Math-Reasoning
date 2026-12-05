@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from math_project.data import extract_ground_truth, load_jsonl, prepare_gsm8k, write_jsonl
-from math_project.evaluation import evaluate_policies
-from math_project.features import (
+from src.math_project.data import extract_ground_truth, load_jsonl, prepare_gsm8k, write_jsonl
+from src.math_project.evaluation import evaluate_policies
+from src.math_project.features import (
     FEATURE_NAMES,
     answers_match,
     build_feature_records,
@@ -16,7 +16,7 @@ from math_project.features import (
     feature_vector,
     parse_answer,
 )
-from math_project.generation import run_agent_a
+from src.math_project.generation import run_agent_a
 
 
 class DataTests(unittest.TestCase):
